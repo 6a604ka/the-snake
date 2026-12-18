@@ -1,6 +1,6 @@
 """Игра «Змейка» («Изгиб Питона»), реализованная на принципах ООП."""
 
-from random import choice, randint
+from random import choice
 
 import pygame
 
@@ -28,8 +28,28 @@ APPLE_COLOR = (255, 0, 0)
 # Цвет змейки
 SNAKE_COLOR = (0, 255, 0)
 
-# Скорость движения змейки:
-SPEED = 20
+# Цвет головы змейки — чуть темнее тела, чтобы голова читалась
+HEAD_COLOR = (0, 170, 0)
+
+# Цвета глаз головы
+EYE_COLOR = (255, 255, 255)
+PUPIL_COLOR = (0, 0, 0)
+
+# Смещения глаз от центра головы для каждого направления:
+# два глаза — по обе стороны от оси движения.
+EYE_OFFSETS = {
+    UP: ((-4, -2), (4, -2)),
+    DOWN: ((-4, 2), (4, 2)),
+    LEFT: ((-2, -4), (-2, 4)),
+    RIGHT: ((2, -4), (2, 4)),
+}
+
+# Радиусы глаз и зрачков:
+EYE_RADIUS = 3
+PUPIL_RADIUS = 2
+
+# Скорость движения змейки (кадров в секунду):
+SPEED = 8
 
 # Настройка игрового окна:
 screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), 0, 32)
@@ -67,12 +87,21 @@ class Apple(GameObject):
         super().__init__(body_color=APPLE_COLOR)
         self.randomize_position()
 
-    def randomize_position(self):
-        """Переносит яблоко в случайную ячейку поля."""
-        self.position = (
-            randint(0, GRID_WIDTH - 1) * GRID_SIZE,
-            randint(0, GRID_HEIGHT - 1) * GRID_SIZE,
-        )
+    def randomize_position(self, occupied=None):
+        """Переносит яблоко в случайную свободную ячейку поля.
+
+        occupied — клетки, занятые змейкой: яблоко не должно
+        появляться внутри неё.
+        """
+        occupied = occupied or ()
+        free_cells = []
+        for column in range(GRID_WIDTH):
+            for row in range(GRID_HEIGHT):
+                cell = (column * GRID_SIZE, row * GRID_SIZE)
+                if cell not in occupied:
+                    free_cells.append(cell)
+        if free_cells:
+            self.position = choice(free_cells)
 
     def draw(self):
         """Рисует яблоко."""
@@ -118,20 +147,35 @@ class Snake(GameObject):
             self.last = self.positions.pop()
 
     def draw(self):
-        """Рисует тело, голову и затирает покинутый хвост."""
-        for position in self.positions[:-1]:
-            rect = pygame.Rect(position, (GRID_SIZE, GRID_SIZE))
-            pygame.draw.rect(screen, self.body_color, rect)
-            pygame.draw.rect(screen, BORDER_COLOR, rect, 1)
-
-        head_position = self.get_head_position()
-        head_rect = pygame.Rect(head_position, (GRID_SIZE, GRID_SIZE))
-        pygame.draw.rect(screen, self.body_color, head_rect)
-        pygame.draw.rect(screen, BORDER_COLOR, head_rect, 1)
-
+        """Рисует тело, голову с глазами и затирает покинутые клетки."""
         if self.last:
             last_rect = pygame.Rect(self.last, (GRID_SIZE, GRID_SIZE))
             pygame.draw.rect(screen, BOARD_BACKGROUND_COLOR, last_rect)
+
+        head_position = self.get_head_position()
+        for position in self.positions[1:]:
+            rect = pygame.Rect(position, (GRID_SIZE, GRID_SIZE))
+            pygame.draw.rect(screen, self.body_color, rect, border_radius=6)
+            pygame.draw.rect(screen, BORDER_COLOR, rect, 1, border_radius=6)
+
+        head_rect = pygame.Rect(head_position, (GRID_SIZE, GRID_SIZE))
+        pygame.draw.rect(screen, HEAD_COLOR, head_rect, border_radius=7)
+        pygame.draw.rect(screen, BORDER_COLOR, head_rect, 1, border_radius=7)
+        self._draw_eyes(head_rect)
+
+    def _draw_eyes(self, head_rect):
+        """Рисует два глаза со зрачками по ходу движения."""
+        center_x, center_y = head_rect.center
+        step_x, step_y = self.direction
+        for dx, dy in EYE_OFFSETS[self.direction]:
+            eye_x = center_x + dx
+            eye_y = center_y + dy
+            pygame.draw.circle(screen, EYE_COLOR, (eye_x, eye_y), EYE_RADIUS)
+            pupil = (
+                eye_x + step_x * PUPIL_RADIUS,
+                eye_y + step_y * PUPIL_RADIUS,
+            )
+            pygame.draw.circle(screen, PUPIL_COLOR, pupil, PUPIL_RADIUS)
 
     def reset(self):
         """Возвращает змейку в исходное состояние в центре поля."""
@@ -169,6 +213,7 @@ def main():
     pygame.init()
     snake = Snake()
     apple = Apple()
+    apple.randomize_position(snake.positions)
 
     while True:
         clock.tick(SPEED)
@@ -178,10 +223,11 @@ def main():
 
         if snake.get_head_position() == apple.position:
             snake.length += 1
-            apple.randomize_position()
+            apple.randomize_position(snake.positions)
 
         if snake.get_head_position() in snake.positions[1:]:
             snake.reset()
+            apple.randomize_position(snake.positions)
 
         snake.draw()
         apple.draw()
